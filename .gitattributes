@@ -1,0 +1,2 @@
+Screenshots/*.jpg filter=lfs diff=lfs merge=lfs -text
+Screenshots/*.png filter=lfs diff=lfs merge=lfs -text
