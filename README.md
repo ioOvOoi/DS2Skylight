@@ -1,62 +1,77 @@
-# DS2 Skylight · 原罪学者路径追踪暗部补光
+# DS2 Skylight · 暗部天光观测补丁
 
-这是给 Ganaboy 的 [DS2 Lighting Engine 路径追踪版](https://www.nexusmods.com/darksouls2/mods/1146) 制作的辅助补丁。在漫反射合成阶段给暗部补入少量天光，借助已有的命中距离信号保留墙角和柱脚的阴影。需要先安装对应版本的 DS2LE。
+DS2 Skylight 是《黑暗之魂 II：原罪学者》的独立实验补丁，测试环境使用 Ganaboy 的 [DS2 Lighting Engine 路径追踪版](https://www.nexusmods.com/darksouls2/mods/1146)。
 
-[补光 HLSL 源码](Shaders/SkylightLeaking.hlsli) · [作者的问题追踪仓库](https://github.com/Ganaboy2k/le-issues) · [本地生成工具 v1.0.0](https://github.com/ioOvOoi/DS2Skylight/releases/tag/v1.0.0)
+我们想观察一个问题：**给暗处补一点天光，能否让人看清走廊尽头，同时保留柱脚和地面之间的明暗差？**
 
-## 游戏内对比
+## 同机位对比
 
-| DS2LE 路径追踪原版 | 开启 DS2 Skylight |
+| 关闭补光 | 开启补光 · 强度 0.0015，距离 6 |
 | --- | --- |
-| ![原版暗走廊](Screenshots/Original.jpg) | ![距离补光后的暗走廊](Screenshots/Skylight.jpg) |
+| ![关闭补光时，走廊尽头接近全黑](Screenshots/Original.jpg) | ![开启补光后，可辨认远墙、右侧柱脚和地砖](Screenshots/Skylight.jpg) |
 
-[查看开启后的 2560 × 1440 原图](Screenshots/SkylightFull.png)。以上是封装安装器前的同机位实测，补光增益 0.0015，距离 6。两张预览均为 640 × 360，拍摄时开启了相同的神经渲染设置。可对比右侧柱脚、走廊尽头和地砖。
+[查看开启补光后的 2560 × 1440 原图](Screenshots/SkylightFull.png) · [阅读 HLSL 参考实现](Shaders/SkylightLeaking.hlsli)
 
-## 游戏加载方式
+先看人物右上方的远墙，再看右侧柱脚与前景地砖。固定强度的补光能照亮远墙，也容易把柱脚一起照亮。加入距离衰减后，近处遮挡越强，表面得到的补光就越少。
 
-游戏运行时只需两份着色器，路径相对于 DarkSoulsII.exe 所在目录。DS2LE 启动时自动加载它们。
+## 观测结果
 
-- `shader/addon_shaders/gi_resolve_path_tracer.cpo`
-- `shader/addon_shaders/gi_resolve_half_res_path_tracer.cpo`
+下表取自同一机位的 640 × 360 截图。各组使用相同的神经渲染设置，开启补光的三组均使用 0.0015 的强度。数值为对应区域的平均灰度，范围 0–255，越高越亮。
 
-上游 Nexus 页面限制修改和再分发。此仓库不提供上游着色器或其修改版。已获授权的本地覆盖包可在退出游戏并备份原文件后解压到 Game 目录，还原时放回原文件。不要跨 DS2LE 版本混用。
+| 补光设置 | 远墙 | 右侧柱脚 | 前景地面 | 地面与柱脚的灰度差 |
+| --- | ---: | ---: | ---: | ---: |
+| 关闭 | 1.65 | 15.52 | 43.57 | 28.05 |
+| 仅用原有遮蔽权重 | 8.13 | 25.54 | 46.39 | 20.85 |
+| 距离 4 | 8.02 | 24.57 | 45.72 | 21.15 |
+| **距离 6** | **7.48** | **19.91** | **44.98** | **25.07** |
 
-没有覆盖包时，v1.0.0 的 Windows 工具可以在本地生成这两份文件。退出游戏，将 DS2Skylight.exe 放在 DarkSoulsII.exe 旁，双击选「是」应用，选「否」还原。保留 Game/Skylight/Original 备份。工具未签名，玩家无需安装 Python。应用后照常启动游戏。
+在这个机位，距离从 4 增到 6，远墙只暗了 0.54 个灰度级，柱脚暗了 4.66 个灰度级。因此选用 6 作为实验默认值。这些数据只描述截图亮度，无法据此推断其他场景的最佳参数或 GPU 开销。
 
-## 给上游开发者
+## 补光如何计算
 
-[EvaluateSkylightLeak](Shaders/SkylightLeaking.hlsli) 是独立的 HLSL 参考实现。建议在全尺寸和半尺寸 GI 合成中，跳过背景后、写出漫反射之前调用。沿世界法线采样天空探针 mip 6，传入已扣除金属成分的漫反射材质权重、正线性视深、滤波后的漫反射 alpha 和当前 REBLUR 的 A、B。仅将返回值累加到漫反射 RGB。保留原有镜面、alpha 与 AO 输出。上游可以将强度设为 0 以默认关闭该功能。
+补丁在漫反射合成时沿表面法线采样低频天空颜色。天空探针接近全黑时，使用中性的最低补光值。再根据材质、法线朝向和遮挡程度计算新增光照。镜面反射、原有 AO 输出和全屏曝光保持不变。
 
-该函数通过独立 cs_5_0 编译。实机截图来自等价思路的 DXBC 补丁，未在上游源码树中编译。Tools 下的脚本直接改写本地 DXBC，不编译此头文件。作者公开的 le-issues 仅供问题追踪。
+距离估算复用已降噪的漫反射 alpha 和线性视深，无需新增射线。以下是距离权重的简化计算，假设 `fullDistance` 大于零。
 
-## 自定义参数与开发
+```hlsl
+float estimatedDistance = diffuseVisibility * (A + linearDepth * B);
+float openness = smoothstep(0.0, fullDistance, estimatedDistance);
+float weight = min(diffuseVisibility, openness);
+```
 
-仅自定义参数时需要以下命令。退出游戏后，在 Windows 的本目录用 Python 3 运行。第二个参数是线性增益，传 0 恢复原文件。修改后用原启动器启动。
+- **强度**控制新增漫反射的幅度。天空颜色下限也可能让室外阴影变亮。
+- **距离**控制补光达到全强度的尺度。数值越大，近处补光越弱。单位沿用场景坐标，尚未标定为米。
+- **遮蔽**沿用原有可见度作为上限。距离信号经过截断、平均和滤波，无法还原单条射线的命中距离。补丁没有额外计算短程 AO。
+
+## 在本机复现
+
+仓库只提供自主编写的代码与观测截图，不分发游戏或第三方着色器。请先确认本机版本及使用许可。生成工具只识别两份已验证的原始 DXBC 指纹，遇到未知版本会停止。
+
+1. 退出游戏，将 [Windows 本地生成工具 v1.0.0](https://github.com/ioOvOoi/DS2Skylight/releases/tag/v1.0.0) 放在 `DarkSoulsII.exe` 旁。该工具未签名。
+2. 双击工具，选择「是」应用默认参数。之后照常启动游戏，无需安装 Python 或再次运行工具。
+3. 保留 `Game\Skylight\Original` 备份。要撤销补丁或升级基础模组，先退出游戏，再运行工具选「否」还原。
+
+游戏实际加载的是 `Game\shader\addon_shaders` 下的 `gi_resolve_path_tracer.cpo` 和 `gi_resolve_half_res_path_tracer.cpo`。本机已验证两种着色器均可创建，恢复后的文件与原始文件逐字节一致。长期稳定性尚未验证。
+
+<details>
+<summary>开发与自定义参数</summary>
+
+实机截图来自 [DXBC 生成脚本](Tools/Skylight.py) 修改的本地着色器。[HLSL 参考实现](Shaders/SkylightLeaking.hlsli) 用于审阅计算逻辑，已通过独立 `cs_5_0` 编译。脚本不会编译该头文件。
+
+在 Windows 下从仓库根目录运行以下命令，将示例路径换成本机游戏目录。第二个参数设为 `0` 可还原原文件。
 
 ```powershell
 $game = 'A:\SteamLibrary\steamapps\common\Dark Souls II Scholar of the First Sin\Game'
 python .\Tools\Skylight.py $game 0.0015 --distance 6
 ```
 
-把 `$game` 改成包含 `DarkSoulsII.exe` 的目录。建议从 `0.0015` 开始。`--distance` 默认 6，范围 0.1 到 1000，采用场景单位，未标定为米。距离越大，近处被遮挡表面得到的补光越少。只想保留更多暗部细节可试 4。增益范围为 0 到 1，增益提高十倍不代表屏幕亮度也提高十倍。
+工具读取 `ds2le_user_settings.ini` 中的 `hit_dist_params_a` 和 `hit_dist_params_b`，缺省值分别为 3 和 0.1。修改后需重新生成。每次生成都从原始备份开始，效果不会叠加。截图使用 Git LFS 存储。
 
-退出游戏后运行 `python .\Tools\Skylight.py $game 0` 撤回补丁。原文件在 `Game\Skylight\Original`，升级 DS2LE 前先还原。脚本从备份重新生成，重复安装不叠加。遇到未知版本停止。
+</details>
 
-从源码构建安装器可使用 Python 3.14 和 PyInstaller 6.22.3，运行 `python -m PyInstaller --onefile --windowed --name DS2Skylight Tools\Installer.py`。截图使用 Git LFS 存储。
+## 参考与致谢
 
-## 计算和限制
-
-在 `gi_resolve_path_tracer.cpo` 和 `gi_resolve_half_res_path_tracer.cpo` 的原有条件天光分支前，沿法线采样 `SkyReflectionCapture` 的 mip 6，逐通道限制到 1 至 2，再乘以非金属漫反射底色、法线半球权重 `0.75 + 0.25 * N.y`、距离遮蔽权重和增益，累加到 `DiffuseCompositeOutput.rgb`。不改镜面输出、背景早退、曝光或 UI。增益以探针原始值为单位，和 UE 滑条没有数值对应关系。
-
-借鉴 Epic 的 [Skylight Leaking](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/Engine/FPostProcessSettings/LumenSkylightLeaking?application_version=5.5) 和 qiutang98 的 [chord](https://github.com/qiutang98/chord/blob/HEAD/install/resource/shader/gi_raytracing.hlsli) 的补光思路。DXBC 长度编码参考 [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton/blob/master/libs/vkd3d-shader/checksum.c)。
-
-参考 NVIDIA [NRD REBLUR](https://github.com/NVIDIA-RTX/NRD/blob/master/Shaders/NRD.hlsli) 的漫反射命中距离归一化。设 `v` 为原天光分支的漫反射 alpha，`Z` 为线性深度。脚本安装时读取 `ds2le_user_settings.ini` 的 `hit_dist_params_a` 和 `hit_dist_params_b`，缺省为 3 和 0.1。修改这两项后请重装补丁。
-
-```hlsl
-float estimatedDistance = v * (A + Z * B);
-float weight = min(v, smoothstep(0, distance, estimatedDistance));
-```
-
-距离在上游已截断、加权、平均和降噪，不能精确还原单条射线。用 `v` 限制补光上限，避免将同一遮挡重复相乘。全尺寸读取 GI 线性深度，半尺寸使用原有中心像素深度重建结果。无额外射线或深度采样。此近似不等同于 Lumen，也未新增短程 AO。
-
-本机同机位暗走廊截图中，原版、旧补光、距离 4、距离 6 的柱脚平均灰度约为 15.5、25.5、24.6、19.9，前景地面约为 43.6、46.4、45.7、45.0。仅代表该机位的屏幕亮度。天空探针全黑时仍可提供中性补光，室外也可能变亮。本机另将 DS2LE 的 film_grain_amount、post_tonemapping_sharpening 和 texture_lod_bias 设为 0。脚本只改着色器，不自动还原这三项。以下为旧版无 AO 补光的测试记录。已验证两种变体可由 D3D11 创建、游戏加载并读档、测试副本可逐字节还原。洞穴读档后，0.003 能看清角色和岩壁。测试同时调整过上述三项设置，无法单独归因。一次测试中出现 HIP 719 错误和黑屏，恢复窗口时 DS2LE 记录崩溃。原因未确定。未验证长期稳定性和性能开销。
+- Epic Games 的 [Lumen 文档](https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine) 介绍了天光泄露强度与距离对空间遮蔽的影响。
+- qiutang98 的 [chord](https://github.com/qiutang98/chord/blob/HEAD/install/resource/shader/gi_raytracing.hlsli) 提供了漫反射补光思路。
+- NVIDIA 的 [NRD REBLUR](https://github.com/NVIDIA-RTX/NRD/blob/master/Shaders/NRD.hlsli) 提供了命中距离归一化的参考。
+- [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton/blob/master/libs/vkd3d-shader/checksum.c) 提供了 DXBC 校验和计算的参考。
