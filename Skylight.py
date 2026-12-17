@@ -69,6 +69,8 @@ def patch(data, variant, strength):
     normal_y = [0x10002A, 3] if output == 9 else [0x10001A, 16]
     code += [0x09002032, 0x100082, temp, *normal_y, 0x4001, 0x3E800000, 0x4001, 0x3F400000]
     # 漫反射响应已包含非金属权重。单独叠加到漫反射 RGB，保留 alpha。
+    # 沿用原天光分支的漫反射可见度，完全遮挡处不补光。
+    code += [0x07002038, 0x100082, temp, 0x10003A, temp, 0x10003A, ao]
     code += [0x07000038, *rgb, *src, 0x100246, material]
     code += [0x07000038, *rgb, *src, 0x100FF6, temp]
     code += [0x09000032, 0x100072, output, *src, 0x4001, gain, 0x100246, output]
