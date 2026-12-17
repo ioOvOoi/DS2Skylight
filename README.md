@@ -1,4 +1,8 @@
-# DS2 Skylight
+# DS2 Skylight · 原罪学者路径追踪暗部补光
+
+《黑暗之魂 II：原罪学者》的部分洞穴在开启路径追踪后，岩壁、地面和角色轮廓会暗到难以辨认。这个辅助 Mod 在全局光照合成时补入少量漫反射天光，即使洞穴里的天空探针接近全黑，也能看清脚下的路。它不提高全屏曝光，不负责降噪，也不依赖神经渲染或无缝联机。
+
+## 安装与还原
 
 给 Ganaboy2k 的 [DS2 Lighting Engine](https://www.nexusmods.com/darksouls2/mods/1146) 路径追踪增加少量漫反射天光。只适配脚本列出的两个原始 DXBC 指纹。无需额外 DLL，不分发游戏着色器。
 
@@ -6,11 +10,12 @@
 
 ```powershell
 $game = 'A:\SteamLibrary\steamapps\common\Dark Souls II Scholar of the First Sin\Game'
-python .\Skylight.py $game 0.003
-python .\Skylight.py $game 0
+python .\Skylight.py $game 0.03
 ```
 
-第一行命令设置目录，第二行安装，第三行仅在需要撤回时运行。原文件在 `Game\Skylight\Original`，升级 DS2LE 前先还原。脚本从备份重新生成，重复安装不叠加。遇到未知版本停止。
+把 `$game` 改成包含 `DarkSoulsII.exe` 的目录。示例使用 `0.03`。想保留更暗的洞穴可从 `0.003` 开始，`0.08` 在测试洞穴里已接近白天亮度。增益范围为 0 到 1，增益提高十倍不代表屏幕亮度也提高十倍。
+
+退出游戏后运行 `python .\Skylight.py $game 0` 撤回补丁。原文件在 `Game\Skylight\Original`，升级 DS2LE 前先还原。脚本从备份重新生成，重复安装不叠加。遇到未知版本停止。
 
 ## 计算和限制
 
