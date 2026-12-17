@@ -10,17 +10,26 @@
 
 ```powershell
 $game = 'A:\SteamLibrary\steamapps\common\Dark Souls II Scholar of the First Sin\Game'
-python .\Skylight.py $game 0.003
+python .\Skylight.py $game 0.0015 --distance 6
 ```
 
-把 `$game` 改成包含 `DarkSoulsII.exe` 的目录。建议从 `0.003` 开始。旧版无 AO 补光在 `0.03` 时容易削弱接触阴影。增益范围为 0 到 1，增益提高十倍不代表屏幕亮度也提高十倍。
+把 `$game` 改成包含 `DarkSoulsII.exe` 的目录。建议从 `0.0015` 开始。`--distance` 默认 6，范围 0.1 到 1000，采用场景单位，未标定为米。距离越大，近处被遮挡表面得到的补光越少。只想保留更多暗部细节可试 4。增益范围为 0 到 1，增益提高十倍不代表屏幕亮度也提高十倍。
 
 退出游戏后运行 `python .\Skylight.py $game 0` 撤回补丁。原文件在 `Game\Skylight\Original`，升级 DS2LE 前先还原。脚本从备份重新生成，重复安装不叠加。遇到未知版本停止。
 
 ## 计算和限制
 
-在 `gi_resolve_path_tracer.cpo` 和 `gi_resolve_half_res_path_tracer.cpo` 的原有条件天光分支前，沿法线采样 `SkyReflectionCapture` 的 mip 6，逐通道限制到 1 至 2，再乘以非金属漫反射底色、法线半球权重 `0.75 + 0.25 * N.y` 、漫反射 AO 可见度和增益，累加到 `DiffuseCompositeOutput.rgb`。不改镜面输出、背景早退、曝光或 UI。增益以探针原始值为单位，和 UE 滑条没有数值对应关系。
+在 `gi_resolve_path_tracer.cpo` 和 `gi_resolve_half_res_path_tracer.cpo` 的原有条件天光分支前，沿法线采样 `SkyReflectionCapture` 的 mip 6，逐通道限制到 1 至 2，再乘以非金属漫反射底色、法线半球权重 `0.75 + 0.25 * N.y`、距离遮蔽权重和增益，累加到 `DiffuseCompositeOutput.rgb`。不改镜面输出、背景早退、曝光或 UI。增益以探针原始值为单位，和 UE 滑条没有数值对应关系。
 
 借鉴 Epic 的 [Skylight Leaking](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/Engine/FPostProcessSettings/LumenSkylightLeaking?application_version=5.5) 和 qiutang98 的 [chord](https://github.com/qiutang98/chord/blob/HEAD/install/resource/shader/gi_raytracing.hlsli) 的补光思路。DXBC 长度编码参考 [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton/blob/master/libs/vkd3d-shader/checksum.c)。
 
-补光使用原天光分支读取的 AO 可见度，完全遮挡处不补光。AO 波动可能影响补光，未按射线长度控制衰减。天空探针全黑时仍可提供中性补光，室外也可能变亮。本机另将 DS2LE 的 film_grain_amount、post_tonemapping_sharpening 和 texture_lod_bias 设为 0。脚本只改着色器，不自动还原这三项。以下为旧版无 AO 补光的测试记录。已验证两种变体可由 D3D11 创建、游戏加载并读档、测试副本可逐字节还原。洞穴读档后，0.003 能看清角色和岩壁。测试同时调整过上述三项设置，无法单独归因。一次测试中出现 HIP 719 错误和黑屏，恢复窗口时 DS2LE 记录崩溃。原因未确定。未验证长期稳定性和性能开销。
+参考 NVIDIA [NRD REBLUR](https://github.com/NVIDIA-RTX/NRD/blob/master/Shaders/NRD.hlsli) 的漫反射命中距离归一化。设 `v` 为原天光分支的漫反射 alpha，`Z` 为线性深度。脚本安装时读取 `ds2le_user_settings.ini` 的 `hit_dist_params_a` 和 `hit_dist_params_b`，缺省为 3 和 0.1。修改这两项后请重装补丁。
+
+```hlsl
+float estimatedDistance = v * (A + Z * B);
+float weight = min(v, smoothstep(0, distance, estimatedDistance));
+```
+
+距离在上游已截断、加权、平均和降噪，不能精确还原单条射线。用 `v` 限制补光上限，避免将同一遮挡重复相乘。全尺寸读取 GI 线性深度，半尺寸使用原有中心像素深度重建结果。无额外射线或深度采样。此近似不等同于 Lumen，也未新增短程 AO。
+
+本机同机位暗走廊截图中，原版、旧补光、距离 4、距离 6 的柱脚平均灰度约为 15.5、25.5、24.6、19.9，前景地面约为 43.6、46.4、45.7、45.0。仅代表该机位的屏幕亮度。天空探针全黑时仍可提供中性补光，室外也可能变亮。本机另将 DS2LE 的 film_grain_amount、post_tonemapping_sharpening 和 texture_lod_bias 设为 0。脚本只改着色器，不自动还原这三项。以下为旧版无 AO 补光的测试记录。已验证两种变体可由 D3D11 创建、游戏加载并读档、测试副本可逐字节还原。洞穴读档后，0.003 能看清角色和岩壁。测试同时调整过上述三项设置，无法单独归因。一次测试中出现 HIP 719 错误和黑屏，恢复窗口时 DS2LE 记录崩溃。原因未确定。未验证长期稳定性和性能开销。
